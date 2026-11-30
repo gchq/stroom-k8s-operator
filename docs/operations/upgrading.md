@@ -131,6 +131,7 @@ kubectl -n stroom get stroomcluster dev \
 | `Succeeded` | The database is migrated to `spec.image`, and the nodes run it |
 | `Failed` | The migration Job failed. See [If the migration fails](#if-the-migration-fails) |
 | `DowngradeBlocked` | `spec.image` is older than the migrated version. See [Downgrades](#downgrades) |
+| `VersionUnknown` | The versions of `spec.image` and the migrated image can't be compared. See [Image tags that aren't versions](#image-tags-that-arent-versions) |
 | `Skipped` | The migration to `spec.image` was skipped. See [Skipping the migration](#skipping-the-migration) |
 
 A new cluster's schema is created the same way, before its first node starts. When you upgrade the operator, an
@@ -221,9 +222,30 @@ To downgrade anyway, for example after restoring a backup taken on the older ver
 kubectl -n stroom annotate stroomcluster dev stroom.gchq.github.io/allow-downgrade=true
 ```
 
-Versions are compared by their image tags (a leading `v` and pre-release suffixes are allowed). If either tag isn't
-a version, such as `latest`, the operator emits a `MigrationVersionUnknown` Warning event and migrates without the
-check.
+Versions are compared by their image tags, which must be a full `major.minor.patch` version, such as `v7.13.2` (a
+leading `v` and pre-release suffixes like `-beta.1` are allowed).
+
+### Image tags that aren't versions
+
+If either `spec.image` or `status.migratedImage` has a tag that isn't a full version, such as `latest` or a moving tag
+like `v7.13-LATEST`, the operator can't tell whether the change is a downgrade. It refuses to migrate, sets the
+`DatabaseMigrated` condition to `VersionUnknown`, emits a `VersionUnknown` Warning event, and keeps the nodes as they
+are. A new cluster has no migrated image to compare with, so it isn't affected.
+
+Use full version tags where you can. To migrate anyway, set:
+
+```shell
+kubectl -n stroom annotate stroomcluster dev stroom.gchq.github.io/allow-unversioned-image=true
+```
+
+The operator then emits a `MigrationVersionUnknown` Warning event and migrates. This annotation doesn't allow a
+downgrade between versions it can compare, and `allow-downgrade` doesn't allow a migration between versions it can't.
+Neither does `skip-migration`.
+
+!!! warning "Moving tags don't trigger a migration when they move"
+    The operator migrates when `spec.image` changes, not when the image behind a tag does. If `v7.13-LATEST` moves to
+    a new release, re-applying the same tag doesn't migrate, and a node that pulls the new image migrates the database
+    itself as it starts. Use full version tags in production.
 
 !!! note "Changing the image during a migration"
     If `spec.image` changes while a migration is running, the operator waits for it to finish before acting on the

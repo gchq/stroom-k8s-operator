@@ -57,12 +57,22 @@ func (r *StroomClusterReconciler) ensureDatabaseMigrated(ctx context.Context, st
 			stroomv1.MigrationReasonSucceeded, "Database schema is migrated to "+target)
 	}
 
-	// Refuse to move to an older Stroom version, unless overridden. A fresh install has nothing to compare with.
+	// Refuse to move to an older Stroom version, or to one that can't be compared, unless overridden. A fresh install
+	// has nothing to compare with.
 	if migrated := stroomCluster.Status.MigratedImage; migrated != "" {
 		downgrade, comparable := isDowngrade(migrated, stroomCluster.Spec.Image)
-		if !comparable {
+		if !comparable && stroomCluster.Annotations[stroomv1.AllowUnversionedImageAnnotation] != "true" {
+			message := fmt.Sprintf("Refusing to migrate from %v to %v, as their versions can't be compared, so this may be "+
+				"a downgrade. Image tags must be a full major.minor.patch version, such as v7.13.2. To migrate anyway, set the "+
+				"%v annotation to \"true\"", migrated, target, stroomv1.AllowUnversionedImageAnnotation)
+			r.Recorder.Eventf(stroomCluster, nil, corev1.EventTypeWarning, "VersionUnknown", "Migrate", "%v", message)
+			// No requeue: changing the image or the annotation triggers the next reconcile
+			return false, ctrl.Result{}, r.setMigrationCondition(ctx, stroomCluster, metav1.ConditionFalse,
+				stroomv1.MigrationReasonVersionUnknown, message)
+		} else if !comparable {
 			r.Recorder.Eventf(stroomCluster, nil, corev1.EventTypeWarning, "MigrationVersionUnknown", "Migrate",
-				"Can't compare the versions of %v and %v, so can't tell if this is a downgrade. Migrating anyway", migrated, target)
+				"Can't compare the versions of %v and %v, so can't tell if this is a downgrade. Migrating anyway, as the %v "+
+					"annotation is \"true\"", migrated, target, stroomv1.AllowUnversionedImageAnnotation)
 		} else if downgrade && stroomCluster.Annotations[stroomv1.AllowDowngradeAnnotation] != "true" {
 			message := fmt.Sprintf("Refusing to downgrade from %v to %v. To allow it, set the %v annotation to \"true\"",
 				migrated, target, stroomv1.AllowDowngradeAnnotation)
@@ -129,17 +139,24 @@ func migrationPending(stroomCluster *stroomv1.StroomCluster) bool {
 }
 
 // isDowngrade reports whether moving from the migrated image to the target is a move to an older Stroom version.
-// comparable is false if either tag isn't a version, e.g. "latest".
+// comparable is false if either tag isn't a version, e.g. "latest" or "v7.13-LATEST".
 func isDowngrade(migratedImage string, target stroomv1.Image) (downgrade bool, comparable bool) {
-	from, err := semver.NewVersion(imageTag(migratedImage))
+	from, err := parseStroomVersion(imageTag(migratedImage))
 	if err != nil {
 		return false, false
 	}
-	to, err := semver.NewVersion(target.Tag)
+	to, err := parseStroomVersion(target.Tag)
 	if err != nil {
 		return false, false
 	}
 	return to.LessThan(from), true
+}
+
+// parseStroomVersion parses an image tag as a full major.minor.patch version, with an optional leading "v" and
+// pre-release suffix. A partial version is rejected rather than filled in with zeros, as Stroom's moving tags look
+// like one: "v7.13-LATEST" isn't 7.13.0, it's whichever 7.13 release was published last.
+func parseStroomVersion(tag string) (*semver.Version, error) {
+	return semver.StrictNewVersion(strings.TrimPrefix(tag, "v"))
 }
 
 // imageTag returns the tag of an image reference, as written by Image.String()

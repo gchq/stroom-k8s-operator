@@ -43,6 +43,11 @@ func TestIsDowngrade(t *testing.T) {
 		{"registry port", "registry:5000/gchq/stroom:v7.14.0", "v7.13.2", true, true},
 		{"target not a version", "gchq/stroom:v7.13.2", "latest", false, false},
 		{"migrated not a version", "gchq/stroom:latest", "v7.13.2", false, false},
+		{"target is a moving minor tag", "gchq/stroom:v7.13.13", "v7.13-LATEST", false, false},
+		{"migrated is a moving minor tag", "gchq/stroom:v7.13-LATEST", "v7.13.5", false, false},
+		{"target is a moving major tag", "gchq/stroom:v7.13.13", "v7-LATEST", false, false},
+		{"partial version", "gchq/stroom:v7.13.2", "v7.13", false, false},
+		{"no leading v on either", "gchq/stroom:7.13.13", "7.13.14", false, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -88,6 +88,8 @@ The operator migrates the database before updating the nodes. Check the `Databas
   [skip it](upgrading.md#skipping-the-migration).
 - `DowngradeBlocked`: `spec.image` is older than the version the database is on. See
   [Downgrades](upgrading.md#downgrades).
+- `VersionUnknown`: the image tag, or the migrated image's tag, isn't a full `major.minor.patch` version, such as
+  `latest` or `v7.13-LATEST`. See [Image tags that aren't versions](upgrading.md#image-tags-that-arent-versions).
 - `Pending`: with `upgradeStrategy: Offline`, a node is still draining; otherwise an earlier migration is still
   running.
 

@@ -269,13 +269,72 @@ var _ = Describe("StroomCluster database migration", func() {
 			Expect(migrationJob().Spec.Template.Spec.Containers[0].Image).To(Equal("gchq/stroom:v7.13.2"))
 		})
 
-		It("should warn, then migrate, when the versions can't be compared", func() {
+	})
+
+	Context("when the versions can't be compared", func() {
+		It("should refuse to migrate to a tag that isn't a version", func() {
+			cluster.Spec.Image.Tag = "latest"
+			start(nodeStatefulSet("gchq/stroom:v7.13.1"))
+
+			Expect(ensure()).To(BeFalse())
+			Expect(condition().Reason).To(Equal(stroomv1.MigrationReasonVersionUnknown))
+			Expect(recorder.Events).To(Receive(ContainSubstring("VersionUnknown")))
+			Expect(jobs()).To(BeEmpty())
+		})
+
+		It("should refuse to migrate from a moving tag, as it may be a downgrade", func() {
+			start(nodeStatefulSet("gchq/stroom:v7.13-LATEST"))
+
+			Expect(ensure()).To(BeFalse())
+			Expect(condition().Reason).To(Equal(stroomv1.MigrationReasonVersionUnknown))
+			Expect(jobs()).To(BeEmpty())
+		})
+
+		It("should warn, then migrate, when the allow-unversioned-image annotation is set", func() {
+			cluster.Annotations = map[string]string{stroomv1.AllowUnversionedImageAnnotation: "true"}
 			cluster.Spec.Image.Tag = "latest"
 			start(nodeStatefulSet("gchq/stroom:v7.13.1"))
 
 			Expect(ensure()).To(BeFalse())
 			Expect(recorder.Events).To(Receive(ContainSubstring("MigrationVersionUnknown")))
 			Expect(migrationJob().Spec.Template.Spec.Containers[0].Image).To(Equal("gchq/stroom:latest"))
+		})
+
+		It("should not count allow-downgrade as allowing it", func() {
+			cluster.Annotations = map[string]string{stroomv1.AllowDowngradeAnnotation: "true"}
+			cluster.Spec.Image.Tag = "latest"
+			start(nodeStatefulSet("gchq/stroom:v7.13.1"))
+
+			Expect(ensure()).To(BeFalse())
+			Expect(condition().Reason).To(Equal(stroomv1.MigrationReasonVersionUnknown))
+			Expect(jobs()).To(BeEmpty())
+		})
+
+		It("should not count allow-unversioned-image as allowing a downgrade", func() {
+			cluster.Annotations = map[string]string{stroomv1.AllowUnversionedImageAnnotation: "true"}
+			start(nodeStatefulSet("gchq/stroom:v7.13.3"))
+
+			Expect(ensure()).To(BeFalse())
+			Expect(condition().Reason).To(Equal(stroomv1.MigrationReasonDowngradeBlocked))
+			Expect(jobs()).To(BeEmpty())
+		})
+
+		It("should not block a fresh install, which has nothing to compare with", func() {
+			cluster.Spec.Image.Tag = "latest"
+			start()
+
+			Expect(ensure()).To(BeFalse())
+			Expect(migrationJob().Spec.Template.Spec.Containers[0].Image).To(Equal("gchq/stroom:latest"))
+		})
+
+		It("should not be bypassed by skip-migration", func() {
+			cluster.Annotations = map[string]string{stroomv1.SkipMigrationAnnotation: "true"}
+			cluster.Spec.Image.Tag = "latest"
+			start(nodeStatefulSet("gchq/stroom:v7.13.1"))
+
+			Expect(ensure()).To(BeFalse())
+			Expect(condition().Reason).To(Equal(stroomv1.MigrationReasonVersionUnknown))
+			Expect(cluster.Status.MigratedImage).To(Equal("gchq/stroom:v7.13.1"))
 		})
 	})
 

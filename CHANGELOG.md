@@ -16,6 +16,9 @@
   a new value.
 - **Moving `spec.image` to an older Stroom version is refused**, unless the `stroom.gchq.github.io/allow-downgrade`
   annotation is `"true"`.
+- **Moving `spec.image` from or to a tag that isn't a full `major.minor.patch` version is refused**, such as `latest`
+  or `v7.13-LATEST`, as the operator can't tell if it's a downgrade. Use full version tags, or set the
+  `stroom.gchq.github.io/allow-unversioned-image` annotation to `"true"`. A new cluster isn't affected.
 - **The API key Job runs the version the database is on**, so it can no longer start a migration itself.
 
 See [Upgrading Stroom](https://gradata-systems.github.io/stroom-k8s-operator/operations/upgrading/#upgrading-stroom).
@@ -26,7 +29,9 @@ See [Upgrading Stroom](https://gradata-systems.github.io/stroom-k8s-operator/ope
   stops them first, for upgrades that shouldn't run mixed versions.
 - `spec.migration`: a deadline, `JAVA_OPTS` and resources for the migration Job. By default it has no deadline.
 - `status.migratedImage`, `status.observedGeneration` and the `DatabaseMigrated` condition, with the reasons
-  `Pending`, `Running`, `Succeeded`, `Failed`, `DowngradeBlocked` and `Skipped`.
+  `Pending`, `Running`, `Succeeded`, `Failed`, `DowngradeBlocked`, `VersionUnknown` and `Skipped`.
+- The `stroom.gchq.github.io/allow-unversioned-image` annotation, set to `"true"`, migrates between images whose
+  versions can't be compared.
 - The `stroom.gchq.github.io/skip-migration` annotation, set to `"true"`, records `spec.image` as migrated without
   running the migration Job: for a database migrated outside the operator, or fixed by hand after a failed migration.
 

@@ -31,6 +31,7 @@ const (
 	MigrationReasonSucceeded        = "Succeeded"
 	MigrationReasonFailed           = "Failed"
 	MigrationReasonDowngradeBlocked = "DowngradeBlocked"
+	MigrationReasonVersionUnknown   = "VersionUnknown"
 	MigrationReasonSkipped          = "Skipped"
 )
 
